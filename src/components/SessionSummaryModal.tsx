@@ -54,9 +54,10 @@ export default function SessionSummaryModal({ onClose }: SessionSummaryModalProp
   }
 
   // Process timeline data for chart
-  const timelineLabels = session.timeline?.map((_: any, index: number) => {
-    const minutes = Math.floor((index * 5) / 60) // Assuming 5-second intervals
-    const seconds = (index * 5) % 60
+  const timelineLabels = session.timeline?.map((point: any) => {
+    const elapsed = Math.floor((point.timestamp - session.timeline[0].timestamp) / 1000)
+    const minutes = Math.floor(elapsed / 60)
+    const seconds = elapsed % 60
     return `${minutes}:${seconds.toString().padStart(2, '0')}`
   }) || []
 
@@ -93,7 +94,10 @@ export default function SessionSummaryModal({ onClose }: SessionSummaryModalProp
         grid: { color: '#374151' },
         ticks: { 
           color: '#d1d5db',
-          maxTicksLimit: 10
+          maxTicksLimit: 10,
+          autoSkip: true,
+          maxRotation: 0,
+          minRotation: 0
         }
       }
     }
@@ -101,25 +105,38 @@ export default function SessionSummaryModal({ onClose }: SessionSummaryModalProp
 
   // Calculate strongest and weakest 5-minute blocks
   const calculateBlocks = () => {
-    if (!session.timeline || session.timeline.length < 60) return { strongest: null, weakest: null }
+    if (!session.timeline || session.timeline.length === 0) return { strongest: null, weakest: null }
 
-    const blockSize = 60 // 5 minutes in 5-second intervals
+    const sessionDuration = (session.timeline[session.timeline.length - 1].timestamp - session.timeline[0].timestamp) / 1000
+    
+    // If session is less than 5 minutes, don't show blocks
+    if (sessionDuration < 300) return { strongest: null, weakest: null }
+
+    const blockDuration = 300 // 5 minutes in seconds
     interface Block {
       startTime: number
       avgScore: number
-      startIndex: number
+      endTime: number
     }
     const blocks: Block[] = []
 
-    for (let i = 0; i <= session.timeline.length - blockSize; i += blockSize) {
-      const blockData = session.timeline.slice(i, i + blockSize)
-      const avgScore = blockData.reduce((sum: number, point: any) => sum + point.focusScore, 0) / blockData.length
+    for (let startTime = 0; startTime < sessionDuration; startTime += blockDuration) {
+      const endTime = Math.min(startTime + blockDuration, sessionDuration)
+      const blockStart = session.timeline[0].timestamp + startTime * 1000
+      const blockEnd = session.timeline[0].timestamp + endTime * 1000
       
-      blocks.push({
-        startTime: i * 5, // Convert to seconds
-        avgScore,
-        startIndex: i
-      })
+      const blockPoints = session.timeline.filter((point: any) => 
+        point.timestamp >= blockStart && point.timestamp < blockEnd
+      )
+      
+      if (blockPoints.length > 0) {
+        const avgScore = blockPoints.reduce((sum: number, point: any) => sum + point.focusScore, 0) / blockPoints.length
+        blocks.push({
+          startTime,
+          avgScore,
+          endTime
+        })
+      }
     }
 
     if (blocks.length === 0) return { strongest: null, weakest: null }
@@ -252,15 +269,15 @@ export default function SessionSummaryModal({ onClose }: SessionSummaryModalProp
                 <div className="space-y-1">
                   <div className="flex justify-between">
                     <span>Time on target:</span>
-                    <span>{Math.round(((session.duration - session.distractions * 2) / session.duration) * 100)}%</span>
+                    <span>{session.duration > 0 ? Math.round(((session.duration - Math.min(session.distractions * 3, session.duration)) / session.duration) * 100) : 0}%</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Peak focus score:</span>
-                    <span>{Math.max(...focusData, 0)}</span>
+                    <span>{focusData.length > 0 ? Math.round(Math.max(...focusData)) : 0}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Lowest focus score:</span>
-                    <span>{Math.min(...focusData, 100)}</span>
+                    <span>{focusData.length > 0 ? Math.round(Math.min(...focusData)) : 0}</span>
                   </div>
                 </div>
               </div>
@@ -282,7 +299,7 @@ export default function SessionSummaryModal({ onClose }: SessionSummaryModalProp
                     <span>Consistency:</span>
                     <span>
                       {focusData.length > 0 
-                        ? Math.round(100 - (Math.max(...focusData) - Math.min(...focusData)))
+                        ? Math.max(0, Math.round(100 - (Math.max(...focusData) - Math.min(...focusData))))
                         : 0
                       }%
                     </span>

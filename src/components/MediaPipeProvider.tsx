@@ -31,7 +31,6 @@ export function MediaPipeProvider({ children }: { children: React.ReactNode }) {
     const loadMediaPipeFromCDN = () => {
       // MediaPipe exposes classes on the window object when loaded via CDN
       if (typeof window !== 'undefined' && (window as any).FaceMesh && (window as any).Camera) {
-        console.log('MediaPipe already loaded from CDN')
         if (isMounted) {
           setMediaPipeModules({
             FaceMesh: (window as any).FaceMesh,
@@ -56,11 +55,8 @@ export function MediaPipeProvider({ children }: { children: React.ReactNode }) {
       const onScriptLoad = () => {
         loadedScripts++
         if (loadedScripts === scripts.length) {
-          console.log('All MediaPipe scripts loaded from CDN')
-          
           // Check if classes are available on window
           if ((window as any).FaceMesh && (window as any).Camera) {
-            console.log('MediaPipe classes found on window object')
             if (isMounted) {
               setMediaPipeModules({
                 FaceMesh: (window as any).FaceMesh,
@@ -70,7 +66,7 @@ export function MediaPipeProvider({ children }: { children: React.ReactNode }) {
               setIsLoaded(true)
             }
           } else {
-            console.error('MediaPipe classes not found on window after loading scripts')
+            console.error('[MEDIAPIPE PROVIDER] MediaPipe classes not found on window after loading scripts')
             if (isMounted) {
               setError('Failed to load MediaPipe classes')
             }
@@ -78,8 +74,8 @@ export function MediaPipeProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const onScriptError = () => {
-        console.error('Failed to load MediaPipe script')
+      const onScriptError = (e: any) => {
+        console.error('[MEDIAPIPE PROVIDER] Failed to load MediaPipe script:', e)
         if (isMounted) {
           setError('Failed to load MediaPipe libraries from CDN')
         }
