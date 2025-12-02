@@ -26,6 +26,19 @@ const FACE_LANDMARKS = {
   CHIN: 175
 }
 
+// Global tracker state to avoid closure issues
+const trackerState = {
+  sessionStart: 0,
+  frameCount: 0,
+  onTargetFrames: 0,
+  blinkCount: 0,
+  lastBlinkTime: 0,
+  lastFrameTime: Date.now(),
+  headPositionHistory: [] as {x: number, y: number}[],
+  lastDistractionTime: 0,
+  eyeClosedFrames: 0
+}
+
 /**
  * Main Focus Tracking Hook
  * 
@@ -52,138 +65,159 @@ export function useFocusTracker() {
   // Session management
   const { currentSession, createSession, saveSession, addTimelinePoint } = useSessionStore()
   
+  // Store session in a ref so it's always accessible without causing re-renders
+  const currentSessionRef = useRef(currentSession)
+  const addTimelinePointRef = useRef(addTimelinePoint)
+  
+  useEffect(() => {
+    currentSessionRef.current = currentSession
+    addTimelinePointRef.current = addTimelinePoint
+  }, [currentSession, addTimelinePoint])
+  
+  // Cleanup intervals on unmount
+  useEffect(() => {
+    return () => {
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current)
+      }
+    }
+  }, [])
+  
   // MediaPipe context
   const { isLoaded: isMediaPipeLoaded, error: mediaPipeError, FaceMesh, Camera } = useMediaPipe()
   
-  // Refs for tracking
+  // Refs for MediaPipe instances only
   const faceMeshRef = useRef<any>(null)
   const cameraRef = useRef<any>(null)
-  const sessionStartRef = useRef<number>(0)
-  const lastFrameTimeRef = useRef<number>(0)
-  const frameCountRef = useRef<number>(0)
-  const onTargetFramesRef = useRef<number>(0)
-  const blinkCountRef = useRef<number>(0)
-  const lastBlinkTimeRef = useRef<number>(0)
-  const headPositionHistoryRef = useRef<{x: number, y: number}[]>([])
-  const lastDistractionTimeRef = useRef<number>(0)
-  const eyeClosedFramesRef = useRef<number>(0)
+  const onResultsRef = useRef<((results: any) => void) | null>(null)
+  const durationIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
   /**
    * Process MediaPipe results and calculate metrics
+   * This is defined once and reads all values from refs to avoid closure issues
    */
-  const onResults = useCallback((results: any) => {
-    const currentTime = Date.now()
-    frameCountRef.current++
-    
-    if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
-      const faceLandmarks = results.multiFaceLandmarks[0]
-      setLandmarks(faceLandmarks)
+  useEffect(() => {
+    onResultsRef.current = (results: any) => {
+      const currentTime = Date.now()
+      trackerState.frameCount++
       
-      // Calculate head pose
-      const pose = calculateHeadPose(faceLandmarks)
-      setHeadPose(pose)
-      
-      // Gaze tracking - check if looking at screen
-      const isOnTarget = Math.abs(pose.yaw) < 12 && Math.abs(pose.pitch) < 12
-      if (isOnTarget) {
-        onTargetFramesRef.current++
-      }
-      
-      setIsLookingAway(!isOnTarget)
-      
-      // Blink detection using Eye Aspect Ratio
-      const leftEAR = calculateEAR(faceLandmarks, FACE_LANDMARKS.LEFT_EYE)
-      const rightEAR = calculateEAR(faceLandmarks, FACE_LANDMARKS.RIGHT_EYE)
-      const avgEAR = (leftEAR + rightEAR) / 2
-      
-      // EAR threshold for blink detection (typically < 0.3)
-      if (avgEAR < 0.25) {
-        eyeClosedFramesRef.current++
-      } else {
-        if (eyeClosedFramesRef.current >= 2) { // Minimum frames for valid blink
-          blinkCountRef.current++
-          lastBlinkTimeRef.current = currentTime
+      if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+        const faceLandmarks = results.multiFaceLandmarks[0]
+        setLandmarks(faceLandmarks)
+        
+        // Calculate head pose
+        const pose = calculateHeadPose(faceLandmarks)
+        setHeadPose(pose)
+        
+        // Gaze tracking - check if looking at screen
+        const isOnTarget = Math.abs(pose.yaw) < 12 && Math.abs(pose.pitch) < 12
+        if (isOnTarget) {
+          trackerState.onTargetFrames++
         }
-        eyeClosedFramesRef.current = 0
-      }
-      
-      // Head position tracking for fidget detection
-      const noseLandmark = faceLandmarks[FACE_LANDMARKS.NOSE_TIP]
-      const headCenter = { x: noseLandmark.x, y: noseLandmark.y }
-      
-      headPositionHistoryRef.current.push(headCenter)
-      if (headPositionHistoryRef.current.length > 60) { // Keep last 60 frames (2 seconds at 30fps)
-        headPositionHistoryRef.current.shift()
-      }
-      
-      // Calculate movement for fidget tracking
-      let movement = 0
-      if (headPositionHistoryRef.current.length > 1) {
-        const prev = headPositionHistoryRef.current[headPositionHistoryRef.current.length - 2]
-        movement = calculateDistance(prev, headCenter) * 1000 // Scale up for visibility
-      }
-      
-      // Update fidget data (keep last 60 seconds at 1 sample per second)
-      if (currentTime - lastFrameTimeRef.current >= 1000) {
-        setFidgetData(prev => {
-          const newData = [...prev, movement]
-          return newData.slice(-60) // Keep last 60 seconds
-        })
-        lastFrameTimeRef.current = currentTime
-      }
-      
-      // Check for distraction events (face lost for >1.5 seconds handled elsewhere)
-      if (!isOnTarget && currentTime - lastDistractionTimeRef.current > 2000) {
-        setDistractionCount(prev => prev + 1)
-        lastDistractionTimeRef.current = currentTime
-      }
-      
-      // Calculate current focus metrics
-      const gaze = frameCountRef.current > 0 ? onTargetFramesRef.current / frameCountRef.current : 0
-      setGazeStability(gaze)
-      
-      // Calculate blink rate (per minute)
-      const sessionTime = (currentTime - sessionStartRef.current) / 1000 / 60 // minutes
-      const currentBlinkRate = sessionTime > 0 ? blinkCountRef.current / sessionTime : 15
-      setBlinkRate(Math.round(currentBlinkRate))
-      
-      // Calculate overall focus score
-      const currentFocusScore = calculateFocusScore({
-        gazeStability: gaze,
-        blinkRate: currentBlinkRate,
-        movementLevel: movement,
-        postureScore: 0.8, // Placeholder - would need pose detection
-        engagementScore: isOnTarget ? 1 : 0
-      })
-      
-      setFocusScore(currentFocusScore)
-      
-      // Apply smoothing
-      const smoothed = exponentialMovingAverage(currentFocusScore, smoothedFocusScore, 0.2)
-      setSmoothedFocusScore(smoothed)
-      
-      // Add timeline point if session is active
-      if (currentSession) {
-        addTimelinePoint(currentSession.id, {
-          timestamp: currentTime,
-          focusScore: smoothed,
-          blink: eyeClosedFramesRef.current > 0,
-          lookingAway: !isOnTarget,
-          movement
-        })
-      }
-    } else {
-      // No face detected - potential distraction
-      const timeSinceLastFrame = currentTime - lastFrameTimeRef.current
-      if (timeSinceLastFrame > 1500) { // 1.5 seconds without face
-        setIsLookingAway(true)
-        if (currentTime - lastDistractionTimeRef.current > 3000) {
+        
+        setIsLookingAway(!isOnTarget)
+        
+        // Blink detection using Eye Aspect Ratio
+        const leftEAR = calculateEAR(faceLandmarks, FACE_LANDMARKS.LEFT_EYE)
+        const rightEAR = calculateEAR(faceLandmarks, FACE_LANDMARKS.RIGHT_EYE)
+        const avgEAR = (leftEAR + rightEAR) / 2
+        
+        // EAR threshold for blink detection (typically < 0.3)
+        if (avgEAR < 0.25) {
+          trackerState.eyeClosedFrames++
+        } else {
+          if (trackerState.eyeClosedFrames >= 2) { // Minimum frames for valid blink
+            trackerState.blinkCount++
+            trackerState.lastBlinkTime = currentTime
+          }
+          trackerState.eyeClosedFrames = 0
+        }
+        
+        // Head position tracking for fidget detection
+        const noseLandmark = faceLandmarks[FACE_LANDMARKS.NOSE_TIP]
+        const headCenter = { x: noseLandmark.x, y: noseLandmark.y }
+        
+        trackerState.headPositionHistory.push(headCenter)
+        if (trackerState.headPositionHistory.length > 60) { // Keep last 60 frames (2 seconds at 30fps)
+          trackerState.headPositionHistory.shift()
+        }
+        
+        // Calculate movement for fidget tracking
+        let movement = 0
+        if (trackerState.headPositionHistory.length > 1) {
+          const prev = trackerState.headPositionHistory[trackerState.headPositionHistory.length - 2]
+          movement = calculateDistance(prev, headCenter) * 1000 // Scale up for visibility
+        }
+        
+        // Update fidget data (keep last 60 seconds at 1 sample per second)
+        if (currentTime - trackerState.lastFrameTime >= 1000) {
+          setFidgetData(prev => {
+            const newData = [...prev, movement]
+            return newData.slice(-60) // Keep last 60 seconds
+          })
+          trackerState.lastFrameTime = currentTime
+        }
+        
+        // Check for distraction events (face lost for >1.5 seconds handled elsewhere)
+        if (!isOnTarget && currentTime - trackerState.lastDistractionTime > 2000) {
           setDistractionCount(prev => prev + 1)
-          lastDistractionTimeRef.current = currentTime
+          trackerState.lastDistractionTime = currentTime
+        }
+        
+        // Calculate current focus metrics
+        const gaze = trackerState.frameCount > 0 ? trackerState.onTargetFrames / trackerState.frameCount : 0
+        setGazeStability(gaze)
+        
+        // Calculate blink rate (per minute) - READ FROM GLOBAL STATE
+        const sessionStart = trackerState.sessionStart
+        let currentBlinkRate = 15 // default
+        let sessionTime = 0
+        
+        if (sessionStart > 0) {
+          sessionTime = (currentTime - sessionStart) / 1000 / 60 // minutes
+          currentBlinkRate = sessionTime > 0 ? trackerState.blinkCount / sessionTime : 15
+        }
+        
+        setBlinkRate(Math.round(currentBlinkRate))
+        
+        // Calculate overall focus score
+        const currentFocusScore = calculateFocusScore({
+          gazeStability: gaze,
+          blinkRate: currentBlinkRate,
+          movementLevel: movement,
+          postureScore: 0.8, // Placeholder - would need pose detection
+          engagementScore: isOnTarget ? 1 : 0
+        })
+        
+        setFocusScore(currentFocusScore)
+        
+        // Apply smoothing
+        setSmoothedFocusScore(prev => exponentialMovingAverage(currentFocusScore, prev, 0.2))
+        
+        // Add timeline point if session is active (read from ref to avoid closure)
+        const activeSession = currentSessionRef.current
+        if (activeSession) {
+          addTimelinePointRef.current(activeSession.id, {
+            timestamp: currentTime,
+            focusScore: currentFocusScore,
+            blink: trackerState.eyeClosedFrames > 0,
+            lookingAway: !isOnTarget,
+            movement
+          })
+        }
+      } else {
+        // No face detected - potential distraction
+        const timeSinceLastFrame = currentTime - trackerState.lastFrameTime
+        if (timeSinceLastFrame > 1500) { // 1.5 seconds without face
+          setIsLookingAway(true)
+          if (currentTime - trackerState.lastDistractionTime > 3000) {
+            setDistractionCount(prev => prev + 1)
+            trackerState.lastDistractionTime = currentTime
+          }
         }
       }
     }
-  }, [currentSession, addTimelinePoint, smoothedFocusScore])
+  }, []) // Empty dependencies - function created once and reads everything from global state
 
   /**
    * Initialize MediaPipe Face Mesh and camera using context
@@ -229,7 +263,13 @@ export function useFocusTracker() {
         minTrackingConfidence: 0.6
       })
 
-      faceMesh.onResults(onResults)
+      // Use a wrapper function that always calls the latest onResults from the ref
+      faceMesh.onResults((results: any) => {
+        if (onResultsRef.current) {
+          onResultsRef.current(results)
+        }
+      })
+      
       faceMeshRef.current = faceMesh
       console.log('Face Mesh initialized')
 
@@ -256,31 +296,38 @@ export function useFocusTracker() {
       // Fallback: Set initialized to true but with limited functionality
       setIsInitialized(true)
     }
-  }, [isMediaPipeLoaded, FaceMesh, Camera, mediaPipeError, onResults])
+  }, [isMediaPipeLoaded, FaceMesh, Camera, mediaPipeError])
 
   /**
    * Start a new focus session
    */
   const startSession = useCallback(() => {
     const session = createSession()
-    sessionStartRef.current = Date.now()
+    const now = Date.now()
     
-    // Reset counters
-    frameCountRef.current = 0
-    onTargetFramesRef.current = 0
-    blinkCountRef.current = 0
-    headPositionHistoryRef.current = []
+    trackerState.sessionStart = now
+    trackerState.lastFrameTime = now
+    
+    // Reset counters but keep frame count going
+    trackerState.blinkCount = 0
+    trackerState.onTargetFrames = 0
+    trackerState.headPositionHistory = []
     setDistractionCount(0)
     setFidgetData([])
     setSessionDuration(0)
     
-    // Start duration timer
-    const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - sessionStartRef.current) / 1000)
-      setSessionDuration(elapsed)
-    }, 1000)
+    // Clear any existing interval
+    if (durationIntervalRef.current) {
+      clearInterval(durationIntervalRef.current)
+    }
     
-    return () => clearInterval(interval)
+    // Start duration timer
+    durationIntervalRef.current = setInterval(() => {
+      if (trackerState.sessionStart > 0) {
+        const elapsed = Math.floor((Date.now() - trackerState.sessionStart) / 1000)
+        setSessionDuration(elapsed)
+      }
+    }, 1000)
   }, [createSession])
 
   /**
@@ -297,6 +344,15 @@ export function useFocusTracker() {
       }
       
       saveSession(finalSession)
+      
+      // Stop the duration timer
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current)
+        durationIntervalRef.current = null
+      }
+      
+      // Reset the global session start to mark session as ended
+      trackerState.sessionStart = 0
     }
   }, [currentSession, sessionDuration, smoothedFocusScore, distractionCount, blinkRate, saveSession])
 
@@ -304,11 +360,17 @@ export function useFocusTracker() {
    * Reset session data
    */
   const resetSession = useCallback(() => {
-    sessionStartRef.current = 0
-    frameCountRef.current = 0
-    onTargetFramesRef.current = 0
-    blinkCountRef.current = 0
-    headPositionHistoryRef.current = []
+    // Stop the duration timer
+    if (durationIntervalRef.current) {
+      clearInterval(durationIntervalRef.current)
+      durationIntervalRef.current = null
+    }
+    
+    trackerState.sessionStart = 0
+    trackerState.frameCount = 0
+    trackerState.onTargetFrames = 0
+    trackerState.blinkCount = 0
+    trackerState.headPositionHistory = []
     
     setFocusScore(0)
     setSmoothedFocusScore(0)

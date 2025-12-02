@@ -28,42 +28,75 @@ export function MediaPipeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let isMounted = true
 
-    const loadMediaPipe = async () => {
-      try {
-        console.log('Loading MediaPipe libraries...')
-        
-        // Load MediaPipe modules dynamically
-        const [faceMeshModule, cameraModule, holisticModule] = await Promise.all([
-          import('@mediapipe/face_mesh'),
-          import('@mediapipe/camera_utils'), 
-          import('@mediapipe/holistic')
-        ])
-
+    const loadMediaPipeFromCDN = () => {
+      // MediaPipe exposes classes on the window object when loaded via CDN
+      if (typeof window !== 'undefined' && (window as any).FaceMesh && (window as any).Camera) {
+        console.log('MediaPipe already loaded from CDN')
         if (isMounted) {
-          console.log('MediaPipe libraries loaded successfully!')
-          console.log('faceMeshModule:', faceMeshModule)
-          console.log('cameraModule:', cameraModule)
-          console.log('FaceMesh:', faceMeshModule.FaceMesh)
-          console.log('Camera:', cameraModule.Camera)
-          
           setMediaPipeModules({
-            FaceMesh: faceMeshModule.FaceMesh,
-            Camera: cameraModule.Camera,
-            Holistic: holisticModule.Holistic
+            FaceMesh: (window as any).FaceMesh,
+            Camera: (window as any).Camera,
+            Holistic: (window as any).Holistic
           })
           setIsLoaded(true)
         }
-      } catch (err) {
-        console.error('Failed to load MediaPipe:', err)
-        if (isMounted) {
-          setError('Failed to load MediaPipe libraries. Please check your internet connection.')
+        return
+      }
+
+      // Load MediaPipe from CDN
+      const scripts = [
+        'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
+        'https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js',
+        'https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js',
+        'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js'
+      ]
+
+      let loadedScripts = 0
+
+      const onScriptLoad = () => {
+        loadedScripts++
+        if (loadedScripts === scripts.length) {
+          console.log('All MediaPipe scripts loaded from CDN')
+          
+          // Check if classes are available on window
+          if ((window as any).FaceMesh && (window as any).Camera) {
+            console.log('MediaPipe classes found on window object')
+            if (isMounted) {
+              setMediaPipeModules({
+                FaceMesh: (window as any).FaceMesh,
+                Camera: (window as any).Camera,
+                Holistic: (window as any).Holistic
+              })
+              setIsLoaded(true)
+            }
+          } else {
+            console.error('MediaPipe classes not found on window after loading scripts')
+            if (isMounted) {
+              setError('Failed to load MediaPipe classes')
+            }
+          }
         }
       }
+
+      const onScriptError = () => {
+        console.error('Failed to load MediaPipe script')
+        if (isMounted) {
+          setError('Failed to load MediaPipe libraries from CDN')
+        }
+      }
+
+      scripts.forEach(src => {
+        const script = document.createElement('script')
+        script.src = src
+        script.async = true
+        script.onload = onScriptLoad
+        script.onerror = onScriptError
+        document.head.appendChild(script)
+      })
     }
 
-    // Only load in browser environment
     if (typeof window !== 'undefined') {
-      loadMediaPipe()
+      loadMediaPipeFromCDN()
     }
 
     return () => {
