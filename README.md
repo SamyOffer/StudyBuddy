@@ -1,15 +1,40 @@
 # StudyBuddy - AI Focus Tracker
 
-StudyBuddy is a browser-based AI focus tracker that analyzes your webcam feed in real-time to determine your focus level while studying. It uses advanced computer vision and machine learning to track your gaze, blink patterns, head movements, and posture to provide accurate focus metrics.
+![Privacy First](https://img.shields.io/badge/Privacy-First-green) ![Local Processing](https://img.shields.io/badge/100%25-Local%20Processing-blue) ![No Data Upload](https://img.shields.io/badge/No%20Data-Upload-orange)
+
+**StudyBuddy** is a privacy-first, AI-powered focus tracker that helps you understand and improve your study sessions using real-time eye tracking and attention analysis. All processing happens locally in your browser - your webcam data never leaves your device.
+
+## 🔐 Privacy & Security
+
+**Your webcam feed NEVER leaves your device.**
+
+- ✅ All AI processing runs locally in your browser
+- ✅ No video recordings or screenshots saved
+- ✅ No user accounts or sign-up required
+- ✅ No analytics or tracking of personal data
+- ✅ No data sent to external servers
+- ✅ Full control: export or delete your data anytime
+
+**📄 [Privacy Policy](/privacy) | [Terms of Service](/terms)**
+
+## ⚠️ Important Disclaimer
+
+**StudyBuddy is an educational productivity tool, NOT a medical device.**
+
+- This app cannot diagnose ADHD or any medical condition
+- Not for clinical, medical, or diagnostic use
+- Results are estimates based on computer vision, not medical measurements
+- For personal productivity tracking only
+- Consult healthcare professionals for medical concerns
 
 ## 🚀 Features
 
 ### Real-Time Focus Tracking
 - **Webcam Analysis**: Uses MediaPipe FaceMesh + Iris tracking for precise facial landmark detection
-- **Gaze Tracking**: Monitors where you're looking with head pose estimation (yaw, pitch, roll)
+- **Advanced Eye Gaze Tracking**: Iris-based gaze detection (not just head pose)
 - **Blink Detection**: Analyzes eye aspect ratio (EAR) for blink pattern analysis
 - **Movement Detection**: Tracks head position and micro-movements for fidgeting analysis
-- **Posture Monitoring**: Evaluates sitting posture and head position
+- **Distraction Counting**: Only counts significant distractions (3+ seconds, with cooldown)
 
 ### Comprehensive Focus Scoring
 The app calculates a real-time Focus Score (0-100) using a weighted formula:
@@ -34,10 +59,14 @@ The app calculates a real-time Focus Score (0-100) using a weighted formula:
 - Best and worst session analysis
 
 ### Privacy First
-- **100% Local Processing**: All video analysis happens in your browser
+- **100% Local Processing**: All video analysis happens in your browser using MediaPipe
 - **No Video Upload**: Webcam footage never leaves your device
-- **Local Storage**: Session data stored locally using localStorage
-- **Optional Analytics**: Only aggregate metrics stored (with user consent)
+- **No Screenshots**: Video frames are processed and discarded immediately
+- **Local Storage Only**: Session metrics stored in browser localStorage
+- **No Tracking**: No analytics, cookies, or user tracking
+- **Export/Delete**: Full control over your data
+
+**Educational Tool Disclaimer**: StudyBuddy is for productivity tracking only. It is not a medical device and cannot diagnose ADHD or other conditions. Do not use for medical, clinical, or diagnostic purposes.
 
 ## 🛠️ Technology Stack
 
@@ -231,6 +260,13 @@ MIT License - feel free to use and modify for your own study tracking needs.
 - **Next.js**: React framework for production applications  
 - **Tailwind CSS**: Utility-first CSS framework
 - **Chart.js**: Beautiful charts for data visualization
+
+## 📚 Documentation
+
+- **[How to Use Guide](/how-to-use)** - Complete guide to using StudyBuddy
+- **[Privacy Policy](/privacy)** - How we protect your data
+- **[Terms of Service](/terms)** - Usage terms and disclaimers
+- **[Setup Instructions](SETUP.md)** - Development setup guide
 
 ---
 

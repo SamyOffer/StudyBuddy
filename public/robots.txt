@@ -1,0 +1,9 @@
+# Allow all crawlers
+User-agent: *
+Allow: /
+
+# Disallow user data/session pages if any
+Disallow: /api/
+
+# Sitemap location
+Sitemap: https://your-domain.vercel.app/sitemap.xml

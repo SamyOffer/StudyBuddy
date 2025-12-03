@@ -33,6 +33,12 @@ export default function Header() {
             >
               Analytics
             </Link>
+            <Link 
+              href="/how-to-use" 
+              className="text-gray-300 hover:text-white transition-colors"
+            >
+              How to Use
+            </Link>
           </nav>
         </div>
       </div>
