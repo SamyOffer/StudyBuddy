@@ -15,7 +15,7 @@
     "@mediapipe/face_mesh": "^0.4.1633559619",
     "@mediapipe/holistic": "^0.5.1635989137",
     "chart.js": "^4.4.0",
-    "next": "^16.0.7",
+    "next": "^16.1.5",
     "react": "^18.3.1",
     "react-chartjs-2": "^5.2.0",
     "react-dom": "^18.3.1",
